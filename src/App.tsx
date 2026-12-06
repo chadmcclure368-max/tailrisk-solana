@@ -63,12 +63,12 @@ export default function App() {
     loadPools(feedMode);
   }, [feedMode, loadPools]);
 
-  // 3. Load 120h OHLCV candles whenever selectedPool changes
+  // 3. Load 100h OHLCV candles whenever selectedPool changes (with CoinGecko v3 OHLC fallback)
   useEffect(() => {
     if (!selectedPool) return;
     let cancelled = false;
     setCandlesLoading(true);
-    fetchPoolOhlcv(selectedPool.poolAddress, 120)
+    fetchPoolOhlcv(selectedPool.poolAddress, 100, selectedPool.coingeckoCoinId)
       .then((c) => {
         if (!cancelled) setCandles(c);
       })
@@ -81,7 +81,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [selectedPool?.poolAddress]);
+  }, [selectedPool?.poolAddress, selectedPool?.coingeckoCoinId]);
 
   const handleLookupMint = async (mint: string) => {
     const { pools: found } = await fetchTokenPools(mint);

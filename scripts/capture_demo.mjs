@@ -28,13 +28,13 @@ async function main() {
 
   console.log(`[QA] Opening ${URL} ...`);
   await page.goto(URL, { waitUntil: "networkidle", timeout: 45_000 });
-  await page.waitForTimeout(5000);
+  await page.waitForTimeout(4500);
 
-  // Click JUP preset for a deep, multi-pool institutional showcase on Tab 1
+  // Click JUP preset for a deep, multi-pool institutional showcase on Tab 1 and wait for OHLCV candlesticks
   const jupBtn = page.getByRole("button", { name: "JUP", exact: true });
   if (await jupBtn.count()) {
     await jupBtn.first().click();
-    await page.waitForTimeout(4500);
+    await page.waitForTimeout(6500);
   }
   await page.screenshot({ path: path.join(SHOT_DIR, "01-execution-desk.png"), fullPage: false });
   console.log("[SHOT] 01-execution-desk.png captured");

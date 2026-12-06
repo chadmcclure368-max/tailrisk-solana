@@ -98,7 +98,7 @@ export const ExecutionDesk: React.FC<Props> = ({
 
     Promise.allSettled([
       selectedPool.baseMint ? fetchTokenPools(selectedPool.baseMint) : Promise.resolve({ pools: [], venues: [] }),
-      fetchPoolTrades(selectedPool.poolAddress),
+      new Promise((r) => setTimeout(r, 600)).then(() => fetchPoolTrades(selectedPool.poolAddress)),
       selectedPool.baseMint ? auditSolanaTokenOnChain(selectedPool.baseMint) : Promise.resolve(null),
     ]).then(([vRes, tRes, sRes]) => {
       if (cancelled) return;

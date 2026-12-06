@@ -203,10 +203,21 @@ export async function fetchSolanaWalletBalances(
     }
   }
 
-  const [solRes, multiRes] = await Promise.all([
-    conn.getBalanceAndContext(owner, "confirmed"),
-    conn.getMultipleParsedAccounts(ataPubkeys, { commitment: "confirmed" }),
-  ]);
+  const solRes = await conn.getBalanceAndContext(owner, "confirmed");
+  // Public Solana RPC enforces <= 10 accounts per getMultipleAccounts call — chunk cleanly in batches of 8!
+  const vals: Array<Awaited<ReturnType<typeof conn.getMultipleParsedAccounts>>["value"][number]> = [];
+  for (let i = 0; i < ataPubkeys.length; i += 8) {
+    const chunk = ataPubkeys.slice(i, i + 8);
+    try {
+      const res = await conn.getMultipleParsedAccounts(chunk, { commitment: "confirmed" });
+      vals.push(...(res.value || chunk.map(() => null)));
+    } catch {
+      vals.push(...chunk.map(() => null));
+    }
+    if (i + 8 < ataPubkeys.length) {
+      await new Promise((r) => setTimeout(r, 120));
+    }
+  }
 
   const out: WalletRawBalance[] = [];
   const solBal = solRes.value / LAMPORTS_PER_SOL;
@@ -222,7 +233,6 @@ export async function fetchSolanaWalletBalances(
     });
   }
 
-  const vals = multiRes.value || [];
   for (let i = 0; i < vals.length; i++) {
     const acc = vals[i];
     if (!acc) continue;

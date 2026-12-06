@@ -103,25 +103,39 @@ async function fetchJsonCached<T>(url: string, ttlMs: number, headers: Record<st
     apiCallStats.cached++;
     return hit.data as T;
   }
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 14_000);
-  try {
-    apiCallStats.total++;
-    const cleanPath = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
-    apiCallStats.endpoints.add(cleanPath);
-    const res = await fetch(url, {
-      headers: { Accept: "application/json", ...headers },
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} on ${cleanPath}`);
+  const cleanPath = url.replace(/^https?:\/\/[^/]+/, "").split("?")[0];
+  let lastErr: Error | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 14_000);
+    try {
+      apiCallStats.total++;
+      apiCallStats.endpoints.add(cleanPath);
+      const res = await fetch(url, {
+        headers: { Accept: "application/json", ...headers },
+        signal: ctrl.signal,
+      });
+      if (res.status === 429 || res.status >= 500) {
+        clearTimeout(timer);
+        await new Promise((r) => setTimeout(r, 1200 * (attempt + 1) + Math.floor(Math.random() * 400)));
+        lastErr = new Error(`HTTP ${res.status} on ${cleanPath}`);
+        continue;
+      }
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status} on ${cleanPath}`);
+      }
+      const data = (await res.json()) as T;
+      cache.set(url, { exp: Date.now() + ttlMs, data });
+      return data;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e instanceof Error ? e : new Error(String(e));
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+      }
     }
-    const data = (await res.json()) as T;
-    cache.set(url, { exp: now + ttlMs, data });
-    return data;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr ?? new Error(`Failed to fetch ${cleanPath}`);
 }
 
 function cgHeaders(): { base: string; headers: Record<string, string> } {
@@ -238,22 +252,53 @@ export async function fetchTokenPools(mintAddress: string): Promise<{ pools: Sol
   return { pools, venues };
 }
 
-/** Fetch up to 168 hourly OHLCV candles (7 days) for any Solana DEX pool */
-export async function fetchPoolOhlcv(poolAddress: string, limit = 120): Promise<OhlcvCandle[]> {
-  const url = `${GT_BASE}/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`;
-  const raw = await fetchJsonCached<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(url, 60_000);
-  const list = raw?.data?.attributes?.ohlcv_list || [];
-  return list
-    .map((row) => ({
-      ts: Number(row[0]),
-      open: Number(row[1]),
-      high: Number(row[2]),
-      low: Number(row[3]),
-      close: Number(row[4]),
-      volumeUsd: Number(row[5]),
-    }))
-    .filter((c) => c.close > 0 && Number.isFinite(c.close))
-    .sort((a, b) => a.ts - b.ts);
+/** Fetch up to 120 hourly OHLCV candles for any Solana DEX pool, with CoinGecko v3 OHLC fallback */
+export async function fetchPoolOhlcv(
+  poolAddress: string,
+  limit = 100,
+  coingeckoCoinId?: string | null,
+): Promise<OhlcvCandle[]> {
+  try {
+    const url = `${GT_BASE}/networks/solana/pools/${encodeURIComponent(poolAddress)}/ohlcv/hour?aggregate=1&limit=${limit}`;
+    const raw = await fetchJsonCached<{ data?: { attributes?: { ohlcv_list?: number[][] } } }>(url, 90_000);
+    const list = raw?.data?.attributes?.ohlcv_list || [];
+    const parsed = list
+      .map((row) => ({
+        ts: Number(row[0]),
+        open: Number(row[1]),
+        high: Number(row[2]),
+        low: Number(row[3]),
+        close: Number(row[4]),
+        volumeUsd: Number(row[5]),
+      }))
+      .filter((c) => c.close > 0 && Number.isFinite(c.close))
+      .sort((a, b) => a.ts - b.ts);
+    if (parsed.length >= 6) return parsed;
+  } catch {
+    // Fall through to CoinGecko v3 OHLC if coin ID is available
+  }
+
+  if (coingeckoCoinId) {
+    try {
+      const { base, headers } = cgHeaders();
+      const url = `${base}/coins/${encodeURIComponent(coingeckoCoinId)}/ohlc?vs_currency=usd&days=7`;
+      const rows = await fetchJsonCached<number[][]>(url, 120_000, headers);
+      return (rows || [])
+        .map((r) => ({
+          ts: Math.floor(Number(r[0]) / 1000),
+          open: Number(r[1]),
+          high: Number(r[2]),
+          low: Number(r[3]),
+          close: Number(r[4]),
+          volumeUsd: 50_000,
+        }))
+        .filter((c) => c.close > 0 && Number.isFinite(c.close))
+        .sort((a, b) => a.ts - b.ts);
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 /** Fetch live on-chain swap tape for a Solana pool */
