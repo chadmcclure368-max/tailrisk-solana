@@ -1,0 +1,76 @@
+name: Build, Visual QA, Capture 4 HD Screenshots & Deploy TailRisk Pro
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+      - name: Run quantitative risk & CLMM unit tests
+        run: npm test
+      - name: Smoke-test CLI / MCP Bridge against live CoinGecko + Solana Mainnet RPC
+        run: node mcp/tailrisk-mcp-bridge.mjs JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN 25000
+      - name: TypeScript strict check & Vite production build
+        run: npm run build
+      - name: Install Playwright Chromium for automated 1440x900 visual QA & demo capture
+        run: npx --yes playwright install chromium --with-deps && npm install --no-save playwright
+      - name: Run Playwright visual QA, capture 4 HD screenshots & record walkthrough video
+        run: |
+          npx vite preview --port 4173 --host 127.0.0.1 &
+          PREVIEW_PID=$!
+          sleep 3
+          PREVIEW_URL="http://127.0.0.1:4173/tailrisk-solana/" node scripts/capture_demo.mjs
+          kill $PREVIEW_PID || true
+      - name: Commit fresh HD screenshots into docs/screenshots/ for README
+        run: |
+          if [ -d docs/screenshots ] && [ "$(ls -A docs/screenshots)" ]; then
+            git config user.name "TailRisk QA Bot"
+            git config user.email "tailrisk-qa@users.noreply.github.com"
+            git add docs/screenshots/*.png
+            if ! git diff --cached --quiet; then
+              git commit -m "docs(screenshots): add verified 1440x900 live QA screenshots [skip ci]"
+              git push origin HEAD:main || true
+            fi
+          fi
+      - name: Upload HD walkthrough demo video artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tailrisk-demo-video
+          path: tmp/demo_video/tailrisk_demo.webm
+          if-no-files-found: ignore
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ./dist
+
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
