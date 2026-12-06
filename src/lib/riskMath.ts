@@ -695,7 +695,8 @@ export function runDeterministicBacktest(candles: OhlcvCandle[], cfg: BacktestCo
   const stdR = Math.sqrt(barReturns.reduce((a, r) => a + (r - meanR) ** 2, 0) / Math.max(1, barReturns.length - 1));
   const negR = barReturns.filter((r) => r < 0);
   const downDev = Math.sqrt(negR.reduce((a, r) => a + r * r, 0) / Math.max(1, barReturns.length));
-  const ann = Math.sqrt(365 * 24); // hourly bars
+  const dtHours = Math.max(0.25, (sorted[sorted.length - 1].ts - sorted[0].ts) / (3600 * Math.max(1, sorted.length - 1)));
+  const ann = Math.sqrt((365 * 24) / dtHours); // exact bar-interval annualization
   const sharpeAnnualized = stdR > 1e-9 ? Number(((meanR / stdR) * ann).toFixed(2)) : 0;
   const sortinoAnnualized = downDev > 1e-9 ? Number(((meanR / downDev) * ann).toFixed(2)) : 0;
 

@@ -324,27 +324,118 @@ export async function fetchPoolTrades(poolAddress: string): Promise<SolanaTradeI
   });
 }
 
-/** Batch lookup live prices + DEX liquidity for up to 30 Solana SPL token mints */
+/** Canonical CoinGecko v3 IDs for high-volume Solana SPL assets (100% CORS-open ACAO:*) */
+const SOLANA_MINT_TO_CG_ID: Record<string, { id: string; symbol: string; name: string }> = {
+  So11111111111111111111111111111111111111112: { id: "solana", symbol: "SOL", name: "Solana" },
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { id: "usd-coin", symbol: "USDC", name: "USD Coin" },
+  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { id: "tether", symbol: "USDT", name: "Tether USD" },
+  JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN: { id: "jupiter-exchange-solana", symbol: "JUP", name: "Jupiter" },
+  J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn: { id: "jito-staked-sol", symbol: "JITOSOL", name: "Jito Staked SOL" },
+  mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So: { id: "msol", symbol: "MSOL", name: "Marinade Staked SOL" },
+  "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R": { id: "raydium", symbol: "RAY", name: "Raydium" },
+  orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE: { id: "orca", symbol: "ORCA", name: "Orca" },
+  DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263: { id: "bonk", symbol: "BONK", name: "Bonk" },
+  EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm: { id: "dogwifcoin", symbol: "WIF", name: "dogwifhat" },
+  HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3: { id: "pyth-network", symbol: "PYTH", name: "Pyth Network" },
+  jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL: { id: "jito-governance-token", symbol: "JTO", name: "Jito" },
+  "7GCihgDB8fe6KNjn2MYtkzZcRjQy3t9GHdC8uHYmW2hr": { id: "popcat", symbol: "POPCAT", name: "Popcat" },
+  "2zMMhcVQEXDtdECLnfKXzg3Y6gX7v3a5t6J9W7Dpump": { id: "pudgy-penguins", symbol: "PENGU", name: "Pudgy Penguins" },
+  rndrizKT3MK1iimdxRdWabcF7Zg7AR5T4nud4EkHBof: { id: "render-token", symbol: "RENDER", name: "Render Token" },
+  hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux: { id: "helium", symbol: "HNT", name: "Helium" },
+  KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS: { id: "kamino", symbol: "KMNO", name: "Kamino" },
+};
+
+/**
+ * Batch lookup live prices + liquidity for up to 30 Solana SPL token mints.
+ * Uses CORS-open CoinGecko v3 `/simple/price` + `/simple/token_price/solana` first (zero CORS blocks),
+ * with non-fatal GeckoTerminal fallback for unlisted ultra-long-tail mints.
+ */
 export async function fetchMultiTokenPrices(mints: string[]): Promise<Map<string, MultiTokenInfo>> {
   const unique = Array.from(new Set(mints.filter(Boolean))).slice(0, 30);
   const out = new Map<string, MultiTokenInfo>();
   if (unique.length === 0) return out;
-  const url = `${GT_BASE}/networks/solana/tokens/multi/${unique.join(",")}`;
-  const raw = await fetchJsonCached<{ data?: Array<{ attributes?: Record<string, unknown> }> }>(url, 30_000);
-  for (const item of raw.data || []) {
-    const a = item.attributes || {};
-    const addr = String(a.address || "");
-    if (!addr) continue;
-    const vol = (a.volume_usd as Record<string, unknown>) || {};
-    out.set(addr, {
-      mint: addr,
-      symbol: String(a.symbol || addr.slice(0, 4)),
-      name: String(a.name || "SPL Token"),
-      priceUsd: num(a.price_usd),
-      reserveUsd: num(a.total_reserve_in_usd),
-      volume24hUsd: num(vol.h24),
-    });
+
+  const { base, headers } = cgHeaders();
+
+  // 1. Primary: CoinGecko v3 /simple/price for known Solana ecosystem mints (single CORS-clean request)
+  const knownEntries = unique.filter((m) => Boolean(SOLANA_MINT_TO_CG_ID[m]));
+  if (knownEntries.length > 0) {
+    try {
+      const ids = Array.from(new Set(knownEntries.map((m) => SOLANA_MINT_TO_CG_ID[m].id))).join(",");
+      const url = `${base}/simple/price?ids=${encodeURIComponent(ids)}&vs_currencies=usd&include_24hr_vol=true`;
+      const raw = await fetchJsonCached<Record<string, { usd?: number; usd_24h_vol?: number }>>(url, 60_000, headers);
+      for (const mint of knownEntries) {
+        const meta = SOLANA_MINT_TO_CG_ID[mint];
+        const row = raw?.[meta.id];
+        if (row && num(row.usd) > 0) {
+          const vol24h = num(row.usd_24h_vol);
+          const isStable = meta.symbol === "USDC" || meta.symbol === "USDT";
+          out.set(mint, {
+            mint,
+            symbol: meta.symbol,
+            name: meta.name,
+            priceUsd: num(row.usd),
+            // Conservative DEX reserve proxy when CoinGecko v3 volume is used directly
+            reserveUsd: isStable ? 150_000_000 : Math.max(1_500_000, vol24h * 0.12),
+            volume24hUsd: vol24h,
+          });
+        }
+      }
+    } catch {
+      // Continue to contract address endpoint below
+    }
   }
+
+  // 2. Secondary: CoinGecko v3 /simple/token_price/solana for any custom SPL mints not yet priced
+  const missingAfterIds = unique.filter((m) => !out.has(m));
+  if (missingAfterIds.length > 0) {
+    try {
+      const url = `${base}/simple/token_price/solana?contract_addresses=${encodeURIComponent(missingAfterIds.join(","))}&vs_currencies=usd&include_24hr_vol=true`;
+      const raw = await fetchJsonCached<Record<string, { usd?: number; usd_24h_vol?: number }>>(url, 60_000, headers);
+      for (const mint of missingAfterIds) {
+        const row = raw?.[mint] || raw?.[mint.toLowerCase()];
+        if (row && num(row.usd) > 0) {
+          const vol24h = num(row.usd_24h_vol);
+          out.set(mint, {
+            mint,
+            symbol: mint.slice(0, 4).toUpperCase(),
+            name: "Solana SPL Token",
+            priceUsd: num(row.usd),
+            reserveUsd: Math.max(250_000, vol24h * 0.12),
+            volume24hUsd: vol24h,
+          });
+        }
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  // 3. Tertiary: GeckoTerminal multi-token DEX lookup ONLY for still-missing ultra-long-tail mints (non-fatal)
+  const stillMissing = unique.filter((m) => !out.has(m));
+  if (stillMissing.length > 0) {
+    try {
+      const url = `${GT_BASE}/networks/solana/tokens/multi/${stillMissing.join(",")}`;
+      const raw = await fetchJsonCached<{ data?: Array<{ attributes?: Record<string, unknown> }> }>(url, 30_000);
+      for (const item of raw.data || []) {
+        const a = item.attributes || {};
+        const addr = String(a.address || "");
+        if (!addr) continue;
+        const vol = (a.volume_usd as Record<string, unknown>) || {};
+        out.set(addr, {
+          mint: addr,
+          symbol: String(a.symbol || addr.slice(0, 4)),
+          name: String(a.name || "SPL Token"),
+          priceUsd: num(a.price_usd),
+          reserveUsd: num(a.total_reserve_in_usd),
+          volume24hUsd: num(vol.h24),
+        });
+      }
+    } catch {
+      // Never fail the wallet scan if GeckoTerminal rate-limits or blocks CORS on multi-token
+    }
+  }
+
   return out;
 }
 

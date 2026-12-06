@@ -187,12 +187,22 @@ export const ClmmPlanner: React.FC<Props> = ({ pool, candles }) => {
           </svg>
         </div>
 
-        {/* Chart 2: Real 72-Hour Historical OHLCV LP Replay */}
+        {/* Chart 2: Real Historical OHLCV LP Replay */}
         <div className="card">
           <div className="card-header">
             <div>
-              <div className="card-title">Live 72h Historical OHLCV LP Replay (LP + Fees vs HODL)</div>
-              <div className="card-sub">Emerald = Concentrated LP (incl. fees) · Slate dashed = HODL</div>
+              <div className="card-title">Live Historical OHLCV LP Replay (LP + Fees vs HODL)</div>
+              <div className="card-sub">
+                {rData.length >= 4 ? (
+                  <>
+                    <span className="pos mono">LP Final: ${rData[rData.length - 1].lpNetUsd.toLocaleString()} (Fees: +${rData[rData.length - 1].cumFeesUsd})</span>
+                    {" · "}
+                    <span className="mono">HODL Final: ${rData[rData.length - 1].hodlUsd.toLocaleString()}</span>
+                  </>
+                ) : (
+                  "Emerald = Concentrated LP (incl. fees) · Slate dashed = HODL"
+                )}
+              </div>
             </div>
           </div>
           {rData.length >= 4 ? (
@@ -216,12 +226,6 @@ export const ClmmPlanner: React.FC<Props> = ({ pool, candles }) => {
               })}
               <path d={hodlPath} fill="none" stroke="#8b9cb6" strokeWidth="1.8" strokeDasharray="5 3" />
               <path d={lpPath} fill="none" stroke="#14f195" strokeWidth="2.5" />
-              <text x={padL + 10} y={padT + 14} fill="#14f195" fontSize="10" fontFamily="JetBrains Mono">
-                LP Final: ${rData[rData.length - 1].lpNetUsd.toLocaleString()} (Fees: +${rData[rData.length - 1].cumFeesUsd})
-              </text>
-              <text x={padL + 10} y={padT + 28} fill="#8b9cb6" fontSize="10" fontFamily="JetBrains Mono">
-                HODL Final: ${rData[rData.length - 1].hodlUsd.toLocaleString()}
-              </text>
             </svg>
           ) : (
             <div className="card-sub" style={{ padding: 24 }}>Waiting for historical candles to replay...</div>

@@ -9,7 +9,7 @@ interface Props {
 }
 
 export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
-  const [strategy, setStrategy] = useState<StrategyId>("ema_trend_atr");
+  const [strategy, setStrategy] = useState<StrategyId>("bollinger_reversion");
   const [capital, setCapital] = useState<number>(10000);
   const [posSizePct, setPosSizePct] = useState<number>(75);
   const [stopLossPct, setStopLossPct] = useState<number>(7);
@@ -63,6 +63,10 @@ export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
       ` L${toX(eq.length - 1).toFixed(1)},${(padT + eqH + 14).toFixed(1)} Z`
     : "";
 
+  const spanHours =
+    candles.length >= 2 ? Math.max(1, Math.round((candles[candles.length - 1].ts - candles[0].ts) / 3600)) : candles.length;
+  const spanLabel = spanHours >= 48 ? `${Math.round(spanHours / 24)}d (${candles.length} bars)` : `${spanHours}h`;
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div className="card">
@@ -70,7 +74,7 @@ export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
           <div>
             <div className="card-title">Zero-Lookahead Long-Tail Strategy Backtester — {pool.name}</div>
             <div className="card-sub">
-              Deterministic hourly replay on {candles.length} live CoinGecko Onchain OHLCV candles with intrabar stop-loss &amp; realistic DEX slippage drag
+              Deterministic causal replay on {candles.length} live CoinGecko OHLCV candles ({spanLabel}) with intrabar stop-loss &amp; realistic DEX slippage drag
             </div>
           </div>
           <span className={`badge ${res.alphaPct >= 0 ? "green" : "amber"}`}>
@@ -123,7 +127,7 @@ export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
               {res.buyAndHoldPct >= 0 ? "+" : ""}
               {res.buyAndHoldPct}%
             </div>
-            <div className="card-sub">Same {candles.length}h window</div>
+            <div className="card-sub">Same {spanLabel} window</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Max Drawdown</div>
@@ -135,7 +139,7 @@ export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
             <div className="kpi-val mono">
               {res.sharpeAnnualized} / {res.sortinoAnnualized}
             </div>
-            <div className="card-sub">Hourly compounded</div>
+            <div className="card-sub">Bar-interval annualized</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label">Win Rate / Profit Factor</div>
@@ -148,40 +152,44 @@ export const BacktestLab: React.FC<Props> = ({ pool, candles }) => {
 
         {/* Equity + Underwater Drawdown Chart */}
         {eq.length >= 6 ? (
-          <svg
-            width="100%"
-            height="260"
-            viewBox={`0 0 ${W} ${H}`}
-            style={{ width: "100%", height: 260, display: "block", background: "#080d17", borderRadius: 10, border: "1px solid #1c2940" }}
-          >
-            {[0, 0.5, 1].map((f) => {
-              const val = minEq + f * spanEq;
-              const y = toYEq(val);
-              return (
-                <g key={f}>
-                  <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#172236" strokeDasharray="3 3" />
-                  <text x={padL - 7} y={y + 3.5} textAnchor="end" fill="#8b9cb6" fontSize="9.5" fontFamily="JetBrains Mono">
-                    ${Math.round(val).toLocaleString()}
-                  </text>
-                </g>
-              );
-            })}
-            <path d={holdPath} fill="none" stroke="#8b9cb6" strokeWidth="1.7" strokeDasharray="5 3" />
-            <path d={stratPath} fill="none" stroke="#14f195" strokeWidth="2.5" />
+          <div>
+            <div style={{ display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", marginBottom: 6, fontSize: 11.5 }} className="mono">
+              <span className="pos">━ Strategy Equity</span>
+              <span className="muted">╌ Buy &amp; Hold Benchmark</span>
+              <span className="neg">■ Underwater Drawdown</span>
+            </div>
+            <svg
+              width="100%"
+              height="260"
+              viewBox={`0 0 ${W} ${H}`}
+              style={{ width: "100%", height: 260, display: "block", background: "#080d17", borderRadius: 10, border: "1px solid #1c2940" }}
+            >
+              {[0, 0.5, 1].map((f) => {
+                const val = minEq + f * spanEq;
+                const y = toYEq(val);
+                return (
+                  <g key={f}>
+                    <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="#172236" strokeDasharray="3 3" />
+                    <text x={padL - 7} y={y + 3.5} textAnchor="end" fill="#8b9cb6" fontSize="9.5" fontFamily="JetBrains Mono">
+                      ${Math.round(val).toLocaleString()}
+                    </text>
+                  </g>
+                );
+              })}
+              <path d={holdPath} fill="none" stroke="#8b9cb6" strokeWidth="1.7" strokeDasharray="5 3" />
+              <path d={stratPath} fill="none" stroke="#14f195" strokeWidth="2.5" />
 
-            {/* Drawdown underwater strip */}
-            <line x1={padL} y1={padT + eqH + 14} x2={W - padR} y2={padT + eqH + 14} stroke="#1c2940" />
-            <path d={ddPath} fill="rgba(244,63,94,0.28)" stroke="#f43f5e" strokeWidth="1.2" />
-            <text x={padL - 7} y={padT + eqH + 24} textAnchor="end" fill="#f43f5e" fontSize="9" fontFamily="JetBrains Mono">
-              DD 0%
-            </text>
-            <text x={padL - 7} y={H - 12} textAnchor="end" fill="#f43f5e" fontSize="9" fontFamily="JetBrains Mono">
-              {minDd.toFixed(0)}%
-            </text>
-            <text x={padL + 10} y={padT + 14} fill="#14f195" fontSize="10" fontFamily="JetBrains Mono">
-              Strategy Equity (Emerald) vs Buy &amp; Hold (Dashed) + Underwater Drawdown (Rose)
-            </text>
-          </svg>
+              {/* Drawdown underwater strip */}
+              <line x1={padL} y1={padT + eqH + 14} x2={W - padR} y2={padT + eqH + 14} stroke="#1c2940" />
+              <path d={ddPath} fill="rgba(244,63,94,0.28)" stroke="#f43f5e" strokeWidth="1.2" />
+              <text x={padL - 7} y={padT + eqH + 24} textAnchor="end" fill="#f43f5e" fontSize="9" fontFamily="JetBrains Mono">
+                DD 0%
+              </text>
+              <text x={padL - 7} y={H - 12} textAnchor="end" fill="#f43f5e" fontSize="9" fontFamily="JetBrains Mono">
+                {minDd.toFixed(0)}%
+              </text>
+            </svg>
+          </div>
         ) : (
           <div className="card-sub" style={{ padding: 20 }}>Need at least 16 live OHLCV candles to run backtest.</div>
         )}

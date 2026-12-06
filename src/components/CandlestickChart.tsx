@@ -65,16 +65,18 @@ export const CandlestickChart: React.FC<Props> = ({ candles, title, loading }) =
   const firstP = sliced[0].close;
   const lastP = sliced[sliced.length - 1].close;
   const retPct = ((lastP - firstP) / Math.max(firstP, 1e-12)) * 100;
+  const spanHours = Math.max(1, Math.round((sliced[sliced.length - 1].ts - sliced[0].ts) / 3600));
+  const spanLabel = spanHours >= 48 ? `${Math.round(spanHours / 24)}d` : `${spanHours}h`;
 
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, flexWrap: "wrap", gap: 8 }}>
         <div className="card-sub">
-          <strong style={{ color: "#edf2f9" }}>{title}</strong> · {sliced.length}h CoinGecko Onchain OHLCV + 14-EMA
+          <strong style={{ color: "#edf2f9" }}>{title}</strong> · {spanLabel} ({sliced.length} bars) CoinGecko OHLCV + 14-EMA
         </div>
         <div style={{ display: "flex", gap: 6 }}>
           <span className={`badge ${retPct >= 0 ? "green" : "rose"}`}>
-            {sliced.length}h: {retPct >= 0 ? "+" : ""}
+            {spanLabel}: {retPct >= 0 ? "+" : ""}
             {retPct.toFixed(2)}%
           </span>
           <span className="badge violet">Realized σ: {(annVol * 100).toFixed(0)}% ann</span>
