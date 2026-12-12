@@ -345,6 +345,10 @@ const SOLANA_MINT_TO_CG_ID: Record<string, { id: string; symbol: string; name: s
   KMNo3nJsBXfcpJTVhZcXLW7RmTwTt4GVFE7suUBo9sS: { id: "kamino", symbol: "KMNO", name: "Kamino" },
 };
 
+export function getCoinGeckoIdForMint(mint: string): string | null {
+  return SOLANA_MINT_TO_CG_ID[mint]?.id ?? null;
+}
+
 /**
  * Batch lookup live prices + liquidity for up to 30 Solana SPL token mints.
  * Uses CORS-open CoinGecko v3 `/simple/price` + `/simple/token_price/solana` first (zero CORS blocks),

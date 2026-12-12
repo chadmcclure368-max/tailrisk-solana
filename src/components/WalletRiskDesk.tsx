@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { computePortfolioRisk, type PortfolioHolding } from "../lib/riskMath";
-import { fetchMultiTokenPrices } from "../lib/coingecko";
+import { computeHourlyRiskMetrics, computePortfolioRisk, type PortfolioHolding } from "../lib/riskMath";
+import { fetchMultiTokenPrices, fetchSolanaEcosystemCoins, getCoinGeckoIdForMint } from "../lib/coingecko";
 import { connectInjectedSolanaWallet, fetchSolanaWalletBalances } from "../lib/solanaRpc";
 
 const PRESET_WALLETS = [
@@ -34,12 +34,18 @@ export const WalletRiskDesk: React.FC = () => {
       }
       const mints = balances.map((b) => b.mint);
       const prices = await fetchMultiTokenPrices(mints);
+      const history = await fetchSolanaEcosystemCoins().catch(() => []);
+      const historyById = new Map(history.map((coin) => [coin.id, coin.sparkline7d]));
+      const solHistory = historyById.get("solana") ?? [];
 
       const enriched: PortfolioHolding[] = balances
         .map((b) => {
           const info = prices.get(b.mint);
           const priceUsd = info?.priceUsd ?? (b.isStable ? 1.0 : 0);
           const valueUsd = b.balance * priceUsd;
+          const observed = historyById.get(getCoinGeckoIdForMint(b.mint) ?? "");
+          const metrics = observed?.length && solHistory.length ? computeHourlyRiskMetrics(observed, solHistory) : null;
+          const riskSource: PortfolioHolding["riskSource"] = metrics ? "CoinGecko 7d hourly" : "Tracked proxy";
           return {
             symbol: info?.symbol || b.symbol,
             mint: b.mint,
@@ -47,8 +53,9 @@ export const WalletRiskDesk: React.FC = () => {
             priceUsd,
             valueUsd,
             reserveUsd: info?.reserveUsd ?? (b.isStable ? 100_000_000 : 1_000_000),
-            dailyVol: b.defaultDailyVol,
-            betaToSol: b.betaToSol,
+            dailyVol: metrics?.dailyVol ?? b.defaultDailyVol,
+            betaToSol: metrics?.betaToSol ?? b.betaToSol,
+            riskSource,
             isStable: b.isStable,
           };
         })
@@ -218,6 +225,7 @@ export const WalletRiskDesk: React.FC = () => {
                 <th>USD Value</th>
                 <th>Portfolio Weight</th>
                 <th>SOL Beta</th>
+                <th>Risk Data</th>
                 <th>Shocked PnL ({solShockPct}% SOL)</th>
               </tr>
             </thead>
@@ -252,6 +260,7 @@ export const WalletRiskDesk: React.FC = () => {
                       </div>
                     </td>
                     <td className="mono">{h.isStable ? "0.00×" : `${h.betaToSol.toFixed(2)}×`}</td>
+                    <td className="muted">{h.riskSource}</td>
                     <td className={`mono ${shockUsd < 0 ? "neg" : "muted"}`}>
                       {shockUsd < 0 ? `-$${Math.abs(shockUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })} (${shockPct.toFixed(0)}%)` : "$0.00"}
                     </td>
@@ -260,7 +269,7 @@ export const WalletRiskDesk: React.FC = () => {
               })}
               {holdings.length === 0 && !loading && (
                 <tr>
-                  <td colSpan={7} className="muted">
+                  <td colSpan={8} className="muted">
                     No tracked SPL balances &gt;= $0.01 found for this address. Try a preset wallet or add a custom SPL mint above.
                   </td>
                 </tr>

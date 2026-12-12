@@ -48,6 +48,7 @@ CoinGecko API & CoinGecko Onchain DEX API (GeckoTerminal v2) drive **every singl
 | Candlestick & Backtest | `GET /api/v2/networks/solana/pools/{pool}/ohlcv/hour?aggregate=1&limit=120` | Feeds real hourly OHLCV into Candlestick + 14-EMA charts, realized volatility $\sigma$, 72h CLMM LP replay & deterministic backtester |
 | Live Swap Tape | `GET /api/v2/networks/solana/pools/{pool}/trades` | Streams recent on-chain Solana swaps with Solscan TX links |
 | Wallet VaR Desk | `GET /api/v2/networks/solana/tokens/multi/{mints}` | Batch-prices every SPL token held in a live Solana wallet with DEX reserve depth for liquidation slippage |
+| Wallet risk history | CoinGecko `/coins/markets` 7-day hourly sparkline | Estimates daily volatility and SOL beta from paired hourly log returns when a mapped asset and SOL history are available; otherwise labels the existing tracked proxy. VaR remains parametric and volatile-token correlation remains a conservative fixed assumption. |
 
 ---
 

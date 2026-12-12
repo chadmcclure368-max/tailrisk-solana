@@ -1,5 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { computeHourlyRiskMetrics } from "../src/lib/riskMath.ts";
+
+test("hourly history estimates daily volatility and SOL beta", () => {
+  const sol = Array.from({ length: 169 }, (_, index) => 100 * Math.exp(0.001 * index + 0.0001 * Math.sin(index)));
+  const asset = sol.map((price) => price ** 1.5);
+  const metrics = computeHourlyRiskMetrics(asset, sol);
+  assert.ok(metrics);
+  assert.ok(Math.abs(metrics.betaToSol - 1.5) < 0.02);
+  assert.ok(metrics.dailyVol > 0);
+});
+
+test("hourly estimator rejects insufficient or flat SOL history", () => {
+  assert.equal(computeHourlyRiskMetrics([1, 2], [1, 2]), null);
+  assert.equal(computeHourlyRiskMetrics(Array(30).fill(1), Array(30).fill(1)), null);
+});
 
 // Deterministic verification of TailRisk Pro's core financial & microstructure invariants
 // Mirrors exact formulas in src/lib/riskMath.ts

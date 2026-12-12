@@ -735,7 +735,30 @@ export interface PortfolioHolding {
   reserveUsd: number;
   dailyVol: number; // e.g. 0.045 = 4.5% daily sigma
   betaToSol: number;
+  riskSource: "CoinGecko 7d hourly" | "Tracked proxy";
   isStable: boolean;
+}
+
+export function computeHourlyRiskMetrics(assetPrices: number[], solPrices: number[]): { dailyVol: number; betaToSol: number } | null {
+  const length = Math.min(assetPrices.length, solPrices.length);
+  const assetReturns: number[] = [];
+  const solReturns: number[] = [];
+  for (let index = 1; index < length; index++) {
+    const ap = assetPrices[index - 1], ac = assetPrices[index];
+    const sp = solPrices[index - 1], sc = solPrices[index];
+    if ([ap, ac, sp, sc].every((value) => Number.isFinite(value) && value > 0)) {
+      assetReturns.push(Math.log(ac / ap));
+      solReturns.push(Math.log(sc / sp));
+    }
+  }
+  if (assetReturns.length < 24) return null;
+  const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const assetMean = mean(assetReturns), solMean = mean(solReturns);
+  const assetVariance = assetReturns.reduce((sum, value) => sum + (value - assetMean) ** 2, 0) / (assetReturns.length - 1);
+  const solVariance = solReturns.reduce((sum, value) => sum + (value - solMean) ** 2, 0) / (solReturns.length - 1);
+  if (solVariance <= Number.EPSILON) return null;
+  const covariance = assetReturns.reduce((sum, value, index) => sum + (value - assetMean) * (solReturns[index] - solMean), 0) / (assetReturns.length - 1);
+  return { dailyVol: Math.sqrt(assetVariance * 24), betaToSol: covariance / solVariance };
 }
 
 export interface PortfolioRiskSummary {
